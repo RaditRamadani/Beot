@@ -6,30 +6,32 @@ import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseSSEChunk, errorMessage, streamChat } from './lib/llm.js';
-import { loadPersonas } from './lib/persona.js';
-import { parseSkillFile, loadSkillsFrom, loadSkillsFromMany } from './lib/skills.js';
-import { buildSkillTools, runSkillTool } from './lib/skilltool.js';
-import { readDoc, MAX_CHARS } from './lib/readfile.js';
-import { isLocal, DEFAULTS, HOME_DIR, LEGACY_DIR, hostChanged } from './lib/config.js';
-import { COMMANDS, filterCommands } from './lib/commands.js';
-import { PROVIDERS, findProvider, mergeModels } from './lib/providers.js';
-import { visualWidth, ask, log as tuiLog, append, clearLog, init as tuiInit, setStatus, renderNow, info, confirmInline, beginInterrupt, endInterrupt, markLog, rollbackLog, diffBlock, tableLines, stripEsc, ledgerLine } from './lib/tui.js';
-import { highlight } from './lib/highlight.js';
-import { userContent, contentChars } from './lib/attach.js';
-import { resolveInside, listDir, writeFileTool, runFileTool, sensitiveReason, editFileTool } from './lib/filetools.js';
-import { normalizeTodos, runTodoTool } from './lib/todo.js';
-import { appendTurn, readSession } from './lib/session.js';
-import { buildCompactInput, compactedHistory } from './lib/compact.js';
-import { runShellTool } from './lib/shell.js';
-import { buildWebTool, runWebTool, isPrivateHost, isPrivateIp, resolveSafe, htmlToText } from './lib/web.js';
-import { costOf, priceFor, fmtUsd } from './lib/cost.js';
-import { compareVersion } from './lib/update.js';
-import { memoryPrompt, appendMemory, buildInitMemory } from './lib/memory.js';
-import { buildPdf, buildXlsx, buildDocx, buildRtf, runExportTool } from './lib/exporttool.js';
-import { buildDiff, buildNewFileDiff } from './lib/diff.js';
-import { banner, c as themeColors, setTheme, registerThemes, themeNames } from './ui/theme.js';
-import { logoRows, LOGO_WIDTH } from './ui/logo.js';
+import { parseSSEChunk, errorMessage, streamChat } from './dist/lib/llm.js';
+import { loadPersonas } from './dist/lib/persona.js';
+import { parseSkillFile, loadSkillsFrom, loadSkillsFromMany } from './dist/lib/skills.js';
+import { buildSkillTools, runSkillTool } from './dist/lib/skilltool.js';
+import { readDoc, MAX_CHARS } from './dist/lib/readfile.js';
+import { isLocal, DEFAULTS, HOME_DIR, LEGACY_DIR, hostChanged } from './dist/lib/config.js';
+import { COMMANDS, filterCommands } from './dist/lib/commands.js';
+import { PROVIDERS, findProvider, mergeModels } from './dist/lib/providers.js';
+import { visualWidth, ask, log as tuiLog, append, clearLog, init as tuiInit, setStatus, renderNow, info, confirmInline, beginInterrupt, endInterrupt, markLog, rollbackLog, diffBlock, tableLines, stripEsc, ledgerLine } from './dist/tui/index.js';
+import { highlight } from './dist/lib/highlight.js';
+import { userContent, contentChars } from './dist/lib/attach.js';
+import { resolveInside, listDir, writeFileTool, runFileTool, sensitiveReason, editFileTool } from './dist/lib/filetools.js';
+import { hasRipgrep, resetRgCache } from './dist/lib/rg.js';
+import { executeToolCalls, isParallelSafeCall } from './dist/agent.js';
+import { normalizeTodos, runTodoTool } from './dist/lib/todo.js';
+import { appendTurn, readSession } from './dist/lib/session.js';
+import { buildCompactInput, compactedHistory } from './dist/lib/compact.js';
+import { runShellTool } from './dist/lib/shell.js';
+import { buildWebTool, runWebTool, isPrivateHost, isPrivateIp, resolveSafe, htmlToText } from './dist/lib/web.js';
+import { costOf, priceFor, fmtUsd } from './dist/lib/cost.js';
+import { compareVersion } from './dist/lib/update.js';
+import { memoryPrompt, appendMemory, buildInitMemory } from './dist/lib/memory.js';
+import { buildPdf, buildXlsx, buildDocx, buildRtf, runExportTool } from './dist/lib/exporttool.js';
+import { buildDiff, buildNewFileDiff } from './dist/lib/diff.js';
+import { banner, c as themeColors, setTheme, registerThemes, themeNames } from './dist/ui/theme.js';
+import { logoRows, LOGO_WIDTH } from './dist/ui/logo.js';
 
 process.env.BEOT_NO_CLIPBOARD = '1'; // jangan sentuh clipboard OS saat selftest
 
@@ -1164,9 +1166,10 @@ await acheck('Keamanan: grep/glob tidak menembus junction', async () => {
 await acheck('Regresi audit: symlink sensitif, plan/headless shell+web, SSRF, edit $, file >50kB, usage SSE', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beot-audit-'));
   try {
-    // 1) Sumber index.js bebas literal NUL byte.
+    // 1) Sumber index.js & dist/index.js bebas literal NUL byte.
     const rootDir = path.dirname(fileURLToPath(import.meta.url));
     assert.equal(fs.readFileSync(path.join(rootDir, 'index.js')).includes(0), false, 'index.js bebas NUL byte');
+    assert.equal(fs.readFileSync(path.join(rootDir, 'dist', 'index.js')).includes(0), false, 'dist/index.js bebas NUL byte');
 
     // 2) Symlink di dalam repo menuju .env tetap diblokir sensitiveReason.
     const envFile = path.join(dir, '.env');
@@ -1260,6 +1263,83 @@ await acheck('Regresi audit: symlink sensitif, plan/headless shell+web, SSRF, ed
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+await acheck('Ripgrep accelerator + JS fallback: hasil identik & aman terhadap .env', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beot-rg-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'a.ts'), 'export const targetToken = 123;\n');
+    fs.writeFileSync(path.join(dir, 'sub', 'b.ts'), 'const other = "TARGETTOKEN";\n');
+    fs.writeFileSync(path.join(dir, '.env'), 'SECRET=targetToken\n');
+
+    // Jalur fallback JS (BEOT_NO_RG=1)
+    process.env.BEOT_NO_RG = '1';
+    resetRgCache();
+    assert.equal(await hasRipgrep(), false, 'BEOT_NO_RG=1 mematikan rg');
+    const jsGrep = await runFileTool('grep_file', JSON.stringify({ pattern: 'targetToken', ignore_case: true }), { cwd: dir });
+    assert.ok(jsGrep.content.includes('a.ts:1:') && jsGrep.content.includes('sub/b.ts:1:'), 'fallback JS menemukan semua cocok');
+    assert.ok(!jsGrep.content.includes('.env'), 'fallback JS tidak bocorkan .env');
+    const jsGlob = await runFileTool('glob_file', JSON.stringify({ pattern: '**/*.ts' }), { cwd: dir });
+    assert.ok(jsGlob.content.includes('a.ts') && jsGlob.content.includes('sub/b.ts'), 'fallback JS glob cocok');
+
+    // Jalur rg (jika binary rg terpasang di sistem)
+    delete process.env.BEOT_NO_RG;
+    resetRgCache();
+    if (await hasRipgrep()) {
+      const rgRes = await runFileTool('grep_file', JSON.stringify({ pattern: 'targetToken', ignore_case: true }), { cwd: dir });
+      assert.ok(rgRes.content.includes('a.ts:1:') && rgRes.content.includes('sub/b.ts:1:'), 'rg menemukan semua cocok');
+      assert.ok(!rgRes.content.includes('.env'), 'rg tidak bocorkan .env');
+      assert.ok(rgRes.note.includes('(rg)'), 'catatan menandai jalur rg');
+      const rgGlobRes = await runFileTool('glob_file', JSON.stringify({ pattern: '**/*.ts' }), { cwd: dir });
+      assert.ok(rgGlobRes.content.includes('a.ts') && rgGlobRes.content.includes('sub/b.ts'), 'rg glob cocok');
+      assert.ok(rgGlobRes.note.includes('(rg)'), 'glob menandai jalur rg');
+    }
+  } finally {
+    delete process.env.BEOT_NO_RG;
+    resetRgCache();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await acheck('Parallel read-only tools: jalan serentak, urutan terjaga, mutasi serial', async () => {
+  const cwd = process.cwd();
+  const makeCall = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+  const calls = [
+    makeCall('r1', 'read_file', { path: 'package.json' }),
+    makeCall('r2', 'read_file', { path: 'README.md' }),
+    makeCall('r3', 'glob_file', { pattern: '*.md' }),
+    makeCall('w1', 'write_file', { path: 'x.txt', content: 'hi' }),
+    makeCall('r4', 'read_file', { path: 'package.json' }), // ulang setelah write_file harus boleh!
+  ];
+
+  // Cek klasifikasi parallel-safe
+  assert.equal(isParallelSafeCall(calls[0], { cwd, extras: [], external: 'ask' }), true, 'read_file dalam cwd aman paralel');
+  assert.equal(isParallelSafeCall(makeCall('out', 'read_file', { path: '../luar.txt' }), { cwd, extras: [], external: 'ask' }), false, 'path luar mode ask tidak paralel');
+  assert.equal(isParallelSafeCall(calls[3], { cwd, extras: [], external: 'trust' }), false, 'write_file tidak paralel');
+
+  let active = 0;
+  let peak = 0;
+  let activeDuringWrite = 0;
+  const doneCalls = new Set();
+  const executed = await executeToolCalls(calls, {
+    doneCalls,
+    dupState: { count: 0 },
+    canParallel: (c) => isParallelSafeCall(c, { cwd, extras: [], external: 'ask' }),
+    runner: async (call) => {
+      active += 1;
+      if (active > peak) peak = active;
+      if (call.function.name === 'write_file') activeDuringWrite = active;
+      await new Promise((r) => setTimeout(r, 40));
+      active -= 1;
+      return { content: `ok:${call.id}` };
+    },
+  });
+
+  assert.equal(peak, 3, `3 read-only harus berjalan paralel (peak=${peak})`);
+  assert.equal(activeDuringWrite, 1, 'write_file harus berjalan sendirian (serial)');
+  assert.deepEqual(executed.map((e) => e.call.id), ['r1', 'r2', 'r3', 'w1', 'r4'], 'urutan hasil persis urutan asli');
+  assert.equal(executed[4].res.content, 'ok:r4', 'read_file ulang setelah write_file tidak diblokir duplikat');
 });
 
 console.log(`\n${passed} cek lolos.`);
