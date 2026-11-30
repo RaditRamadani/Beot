@@ -7,17 +7,19 @@
     "beot": "./index.js"
   },
   "scripts": {
-    "start": "node index.js",
-    "selftest": "node selfcheck.js",
-    "test": "node selfcheck.js && node tests/chat-e2e.mjs && node tests/confirm-e2e.mjs && node tests/headless-e2e.mjs && node tests/menu-e2e.mjs && node tests/trust-e2e.mjs && node tests/cli-e2e.mjs && node tests/update-e2e.mjs"
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build",
+    "start": "npm run build && node index.js",
+    "selftest": "npm run build && node selfcheck.js",
+    "test": "npm run build && node selfcheck.js && node tests/chat-e2e.mjs && node tests/confirm-e2e.mjs && node tests/headless-e2e.mjs && node tests/menu-e2e.mjs && node tests/trust-e2e.mjs && node tests/cli-e2e.mjs && node tests/update-e2e.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "files": [
     "index.js",
-    "lib/",
-    "ui/",
+    "dist/",
     "personas/",
     "skills-bawaan/",
     "assets/",
@@ -43,5 +45,9 @@
   "bugs": {
     "url": "https://github.com/RaditRamadani/Beot/issues"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
 }

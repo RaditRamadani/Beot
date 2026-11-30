@@ -68,7 +68,7 @@ const empty = await run(['-p', '']);
 ok(empty.code === 2, `prompt kosong: exit 2 (dapat ${empty.code})`);
 ok(/Prompt kosong/.test(empty.err), 'prompt kosong: pesan di stderr');
 
-// Skenario keamanan: model minta write_file -> headless harus menolak.
+// Skenario keamanan: walau config shell/web = allow, headless tetap menolak write_file, bash, dan web_fetch.
 const server2 = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => { raw += d; });
@@ -79,7 +79,11 @@ const server2 = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
     if (!after) {
-      send({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'w1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'ditolak.txt', content: 'rahasia' }) } }] } }] });
+      send({ choices: [{ delta: { tool_calls: [
+        { index: 0, id: 'w1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'ditolak.txt', content: 'rahasia' }) } },
+        { index: 1, id: 's1', type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: 'echo bahaya' }) } },
+        { index: 2, id: 'f1', type: 'function', function: { name: 'web_fetch', arguments: JSON.stringify({ url: 'https://example.com' }) } },
+      ] } }] });
       send({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] });
     } else {
       send({ choices: [{ delta: { content: 'ditolak' } }] });
@@ -93,13 +97,14 @@ await new Promise((r) => server2.listen(0, '127.0.0.1', r));
 fs.writeFileSync(path.join(home, '.beot', 'config.json'), JSON.stringify({
   base_url: `http://127.0.0.1:${server2.address().port}/v1`,
   api_key: 'test', model: 'mock', persona: 'build', stream_timeout: 20,
+  write_confirm: false, shell: 'allow', web: 'allow',
 }));
 const denied = await run(['-p', 'tulis file', '--output-format', 'json']);
 let deniedJson = null;
 try { deniedJson = JSON.parse(denied.out); } catch { /* di bawah */ }
 ok(denied.code === 0, `headless tulis: tetap sukses menjawab (dapat ${denied.code})`);
 ok(!fs.existsSync(path.join(work, 'ditolak.txt')), 'headless: write_file ditolak (file tidak dibuat)');
-ok(deniedJson && deniedJson.toolCalls?.[0]?.ok === false, 'headless: toolCalls melaporkan gagal');
+ok(deniedJson && deniedJson.toolCalls?.length === 3 && deniedJson.toolCalls.every((t) => t.ok === false), 'headless: write_file/bash/web_fetch semuanya ditolak');
 server2.close();
 
 server.close();
