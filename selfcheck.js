@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseSSEChunk, errorMessage } from './lib/llm.js';
+import { parseSSEChunk, errorMessage, streamChat } from './lib/llm.js';
 import { loadPersonas } from './lib/persona.js';
 import { parseSkillFile, loadSkillsFrom, loadSkillsFromMany } from './lib/skills.js';
 import { buildSkillTools, runSkillTool } from './lib/skilltool.js';
@@ -1157,6 +1158,107 @@ await acheck('Keamanan: grep/glob tidak menembus junction', async () => {
     for (const d of [root, outside]) {
       try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* junction terkunci */ }
     }
+  }
+});
+
+await acheck('Regresi audit: symlink sensitif, plan/headless shell+web, SSRF, edit $, file >50kB, usage SSE', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beot-audit-'));
+  try {
+    // 1) Sumber index.js bebas literal NUL byte.
+    const rootDir = path.dirname(fileURLToPath(import.meta.url));
+    assert.equal(fs.readFileSync(path.join(rootDir, 'index.js')).includes(0), false, 'index.js bebas NUL byte');
+
+    // 2) Symlink di dalam repo menuju .env tetap diblokir sensitiveReason.
+    const envFile = path.join(dir, '.env');
+    fs.writeFileSync(envFile, 'SECRET=1\n');
+    try {
+      fs.symlinkSync(envFile, path.join(dir, 'catatan-biasa.txt'));
+      const symRead = await runFileTool('read_file', JSON.stringify({ path: 'catatan-biasa.txt' }), { cwd: dir });
+      assert.ok(symRead.error && /diblokir/i.test(symRead.error), 'symlink ke .env diblokir');
+    } catch (err) {
+      if (err.code !== 'EPERM' && err.code !== 'EACCES') throw err;
+    }
+    assert.ok(sensitiveReason(path.join(dir, 'server.pem')), '.pem diblokir');
+    assert.ok(sensitiveReason(path.join(dir, 'private.key')), '.key diblokir');
+
+    // 3) export_* menolak menulis ke folder config Beot / path sensitif.
+    const badExp = await runExportTool('export_pdf', JSON.stringify({ path: path.join(HOME_DIR, 'bocoran.pdf'), text: 'x' }), {
+      cwd: dir, extras: [HOME_DIR], confirmWrite: async () => true,
+    });
+    assert.ok(badExp.error && /diblokir/i.test(badExp.error), 'export ke ~/.beot diblokir');
+
+    // 4) Shell: mode plan & headless menolak walau shellMode=allow; deny tetap deny; DATABASE_URL dibuang.
+    const planShell = await runShellTool({ command: 'echo hi' }, { cwd: dir, planning: true, shellMode: 'allow' })
+      .then(() => null, (e) => e);
+    assert.ok(planShell && /Mode plan/i.test(planShell.message), 'shell ditolak di mode plan');
+    const denyPlanShell = await runShellTool({ command: 'echo hi' }, { cwd: dir, planning: true, shellMode: 'deny' })
+      .then(() => null, (e) => e);
+    assert.ok(denyPlanShell && /dimatikan/i.test(denyPlanShell.message), 'shell deny tidak berubah jadi ask di plan');
+    const headShell = await runShellTool({ command: 'echo hi' }, { cwd: dir, headless: true, shellMode: 'allow' })
+      .then(() => null, (e) => e);
+    assert.ok(headShell && /headless/i.test(headShell.message), 'shell ditolak di mode headless');
+    process.env.DATABASE_URL = 'postgres://user:pass@host/db';
+    try {
+      const node = `"${process.execPath}"`;
+      const res = await runShellTool({ command: `${node} -e "console.log(process.env.DATABASE_URL||'bersih')"` }, {
+        cwd: dir, shellMode: 'allow',
+      });
+      assert.ok(res.content.includes('bersih') && !res.content.includes('postgres://'), 'DATABASE_URL dibuang dari env shell');
+    } finally {
+      delete process.env.DATABASE_URL;
+    }
+
+    // 5) Web: headless menolak walau webMode=allow; CGNAT/0.0.0.0/8/IPv6 panjang diblokir.
+    const headWeb = await runWebTool({ url: 'https://example.com' }, { headless: true, webMode: 'allow' })
+      .then(() => null, (e) => e);
+    assert.ok(headWeb && /headless/i.test(headWeb.message), 'web_fetch ditolak di mode headless');
+    assert.equal(isPrivateIp('0.1.2.3'), true, '0.0.0.0/8 diblokir');
+    assert.equal(isPrivateIp('100.64.0.1'), true, 'CGNAT 100.64/10 diblokir');
+    assert.equal(isPrivateIp('0:0:0:0:0:0:0:1'), true, 'IPv6 loopback bentuk panjang diblokir');
+    assert.equal(isPrivateHost('[0:0:0:0:0:0:0:1]'), true, 'host IPv6 loopback panjang diblokir');
+
+    // 6) edit_file menjaga pola $&, $$, $' secara literal (tidak korup).
+    const dollarFile = path.join(dir, 'code.js');
+    fs.writeFileSync(dollarFile, 'const x = PLACEHOLDER;\n');
+    await editFileTool('code.js', { old_string: 'PLACEHOLDER', new_string: '"$& $$ $\' $`"' }, {
+      cwd: dir, confirmWrite: async () => true,
+    });
+    assert.equal(fs.readFileSync(dollarFile, 'utf8'), 'const x = "$& $$ $\' $`";\n', 'edit_file aman terhadap pola $');
+
+    // 7) read_file dengan offset/limit bisa membaca bagian akhir file teks > 50 kB.
+    const bigFile = path.join(dir, 'besar.txt');
+    const manyLines = Array.from({ length: 2000 }, (_, i) => `BARIS_${i + 1}_${'x'.repeat(40)}`);
+    fs.writeFileSync(bigFile, manyLines.join('\n') + '\n');
+    const tail = await runFileTool('read_file', JSON.stringify({ path: 'besar.txt', offset: 1998, limit: 3 }), { cwd: dir });
+    assert.ok(tail.content.includes('BARIS_1998_') && tail.content.includes('BARIS_2000_'), 'read_file offset/limit menembus batas 50 kB');
+
+    // 8) streamChat menangkap chunk usage yang datang setelah finish_reason sebelum [DONE].
+    const srv = http.createServer((req, res) => {
+      req.resume();
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+      setTimeout(() => {
+        res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 } })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }, 20);
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    try {
+      const out = await streamChat({
+        baseUrl: `http://127.0.0.1:${srv.address().port}/v1`,
+        apiKey: 'test',
+        model: 'mock',
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+      assert.equal(out.text, 'ok');
+      assert.equal(out.usage?.total_tokens, 18, 'usage setelah finish_reason ikut tertangkap');
+    } finally {
+      srv.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

@@ -76,11 +76,12 @@ function usageTotal(u) {
 
 function systemPrompt() {
   const planning = state.persona?.nama === 'plan';
+  const readOnly = planning || state.headless;
   const parts = [
     'Kamu adalah asisten chat di terminal. Jawab dalam teks polos yang enak dibaca di terminal (hindari HTML; tabel markdown boleh, akan dirender rapi).',
     'Tulis kode di dalam blok ```<bahasa> ... ``` supaya tampil rapi.',
-    planning
-      ? 'Kamu punya tool list_dir dan read_file (hanya baca). Jangan menulis atau mengubah file.'
+    readOnly
+      ? 'Kamu punya tool baca saja (list_dir, read_file, grep_file, glob_file). Jangan menulis, mengubah file, atau menjalankan perintah shell.'
       : 'Kamu punya tool list_dir, read_file, write_file, edit_file, grep_file, dan glob_file. Untuk MENGUBAH atau MEMBUAT file WAJIB panggil tool (jangan hanya menampilkan kode atau bilang akan menulis); pengguna melihat diff lalu konfirmasi. Perubahan kecil pada file yang sudah ada: pakai edit_file (old_string → new_string), bukan write_file. Untuk MENEMUKAN kode/file pakai grep_file (regex) atau glob_file (pola nama) dulu sebelum membaca banyak file. Untuk pekerjaan ≥3 langkah, pakai todo_write supaya progres terlihat. Tool bash menjalankan perintah (setiap perintah butuh izin pengguna; jangan pakai untuk hal yang bisa dikerjakan tool file). web_fetch untuk membaca dokumentasi/URL publik. Dokumen biner pakai export_pdf, export_xlsx, export_docx, atau export_rtf.',
   ];
   if (planning) {
@@ -285,7 +286,42 @@ function cleanPath(arg) {
   return String(arg || '').replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1').trim();
 }
 
-function handleCd(arg) {
+async function syncProjectTrust({ restoreSplash = false } = {}) {
+  const projectSkillDir = path.join(state.cwd, '.beot', 'skills');
+  const sameDir = (a, b) => (process.platform === 'win32'
+    ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+    : path.resolve(a) === path.resolve(b));
+  // Saat cwd = folder home, folder skill "proyek" sama dengan folder skill user: jangan dihitung dua kali.
+  const projectSkills = sameDir(projectSkillDir, SKILLS_DIR) ? [] : loadSkillsFrom(projectSkillDir);
+  const hasProjectMemory = fs.existsSync(path.join(state.cwd, 'BEOT.md'));
+
+  // Konten dari repo (skill/BEOT.md) bisa membawa instruksi: minta izin sekali per folder.
+  state.projectTrusted = true;
+  if (projectSkills.length || hasProjectMemory) {
+    const saved = state.cfg.project_trust?.[state.cwd];
+    if (saved === 'yes') state.projectTrusted = true;
+    else if (saved === 'no') state.projectTrusted = false;
+    else if (state.headless || !(process.stdin.isTTY && process.stdout.isTTY)) state.projectTrusted = false;
+    else {
+      const parts = [projectSkills.length ? `${projectSkills.length} skill` : null, hasProjectMemory ? 'BEOT.md' : null]
+        .filter(Boolean).join(' + ');
+      const ans = await ask('Muat memori proyek?', {
+        select: [
+          { label: 'Muat', desc: `${parts} dari folder ini`, value: 'yes' },
+          { label: 'Jangan', desc: 'abaikan sampai kamu ubah config', value: 'no' },
+        ],
+      });
+      state.projectTrusted = ans === 'yes';
+      state.cfg.project_trust = state.cfg.project_trust || {};
+      state.cfg.project_trust[state.cwd] = state.projectTrusted ? 'yes' : 'no';
+      saveConfig(state.cfg);
+      if (restoreSplash) setSplash(true);
+    }
+  }
+  return { projectSkills, hasProjectMemory };
+}
+
+async function handleCd(arg) {
   const want = cleanPath(arg);
   if (!want) {
     say(`  folder kerja : ${c.lav(state.cwd)}`);
@@ -300,8 +336,12 @@ function handleCd(arg) {
   }
   state.cwd = target;
   fileCache = { at: 0, items: [] };
+  const { projectSkills, hasProjectMemory } = await syncProjectTrust();
   setStatus(composerStatus);
   say(ok(`Folder kerja: ${c.lav(target)}`));
+  if (!state.projectTrusted && (projectSkills.length || hasProjectMemory)) {
+    say(c.dim('  memori repo diabaikan (belum diizinkan) — /reload setelah ubah config'));
+  }
 }
 
 function handleAddDir(arg) {
@@ -693,9 +733,19 @@ async function handleSetting() {
 
   if (pilih === 'file') {
     const { spawn } = await import('node:child_process');
-    const child = spawn('notepad.exe', [CONFIG_PATH], { detached: true, stdio: 'ignore' });
-    child.unref();
-    return say(c.dim('Config dibuka di Notepad. Pakai /reload setelah save.'));
+    const editor = process.platform === 'win32'
+      ? ['notepad.exe', [CONFIG_PATH]]
+      : process.platform === 'darwin'
+        ? ['open', ['-t', CONFIG_PATH]]
+        : [process.env.VISUAL || process.env.EDITOR || 'xdg-open', [CONFIG_PATH]];
+    try {
+      const child = spawn(editor[0], editor[1], { detached: true, stdio: 'ignore' });
+      child.on('error', (err) => say(warn(`Gagal membuka editor (${editor[0]}): ${err.message}. Edit manual: ${CONFIG_PATH}`)));
+      child.unref();
+      return say(c.dim(`Config dibuka di ${editor[0]}. Pakai /reload setelah save.`));
+    } catch (err) {
+      return say(warn(`Gagal membuka editor: ${err.message}. Edit manual: ${CONFIG_PATH}`));
+    }
   }
 
   if (pilih === 'persona') {
@@ -977,7 +1027,8 @@ async function compactHistory() {
 async function runTool(call, planning) {
   const name = call.function.name;
   const raw = call.function.arguments;
-  const opts = { cwd: state.cwd, extras: state.extraDirs, confirmWrite, allowWrite: !planning, onOutside: confirmOutside };
+  const readOnly = planning || state.headless;
+  const opts = { cwd: state.cwd, extras: state.extraDirs, confirmWrite, allowWrite: !readOnly, onOutside: confirmOutside };
   try {
     if (name === 'skill') return runSkillTool(name, raw, null, state.cwd, state.projectTrusted);
     if (name === 'todo_write') {
@@ -988,12 +1039,23 @@ async function runTool(call, planning) {
     if (name === 'bash') {
       let args = {};
       try { args = JSON.parse(raw || '{}'); } catch { /* biar tool yang melaporkan */ }
-      return await runShellTool(args, { ...opts, planning, shellMode: state.cfg.shell, shellEnv: state.cfg.shell_env, confirmShell });
+      return await runShellTool(args, {
+        ...opts,
+        planning,
+        headless: state.headless,
+        shellMode: state.headless ? 'deny' : state.cfg.shell,
+        shellEnv: state.cfg.shell_env,
+        confirmShell,
+      });
     }
     if (name === 'web_fetch') {
       let args = {};
       try { args = JSON.parse(raw || '{}'); } catch { /* biar tool yang melaporkan */ }
-      return await runWebTool(args, { webMode: state.cfg.web, confirmFetch });
+      return await runWebTool(args, {
+        headless: state.headless,
+        webMode: state.headless ? 'deny' : state.cfg.web,
+        confirmFetch,
+      });
     }
     if (EXPORT_NAMES.has(name)) return runExportTool(name, raw, opts);
     return runFileTool(name, raw, opts);
@@ -1011,6 +1073,11 @@ async function chat(userText, attachment = null) {
   }
   const trimmed = trimHistory();
   if (trimmed) say(c.dim(`  ⟳ riwayat dipangkas: ${trimmed} pesan lama dibuang (mode >70% context window)`));
+  // Ringkas riwayat lama SEBELUM menambahkan prompt terbaru supaya pertanyaan user tetap utuh.
+  if (!state.autoCompacted && contextPct(state.tokens) >= 85 && state.history.length > 6) {
+    state.autoCompacted = true; // sekali per sesi, walau gagal
+    await compactHistory();
+  }
   const picked = takeAtFiles().slice(0, 5);
   let atText = '';
   for (const p of picked) {
@@ -1027,10 +1094,6 @@ async function chat(userText, attachment = null) {
     content: userContent(baseText + atText, attachment),
   });
   appendTurn(ensureSession(), { role: 'user', content: baseText + atText });
-  if (!state.autoCompacted && contextPct(state.tokens) >= 85 && state.history.length > 6) {
-    state.autoCompacted = true; // sekali per sesi, walau gagal
-    await compactHistory();
-  }
   state.busy = true;
   say('');
   write(botPrefix());
@@ -1044,9 +1107,18 @@ async function chat(userText, attachment = null) {
   try {
     const messages = [{ role: 'system', content: systemPrompt() }, ...state.history];
     const planning = state.persona?.nama === 'plan';
-    const fileTools = buildFileTools().filter((t) => !(planning && ['write_file', 'edit_file'].includes(t.function.name)));
-    // Tool file read-only di mode plan; teks skill manual sudah ada di system prompt.
-    let tools = [...fileTools, ...buildSearchTools(), ...(planning ? [] : buildExportTools()), ...buildTodoTool(), ...(state.cfg.shell === 'deny' ? [] : buildShellTool()), ...(state.cfg.web === 'deny' ? [] : buildWebTool()), ...(state.skill ? [] : buildSkillTools())];
+    const readOnly = planning || state.headless;
+    const fileTools = buildFileTools().filter((t) => !(readOnly && ['write_file', 'edit_file'].includes(t.function.name)));
+    // Tool file read-only di mode plan & headless; bash/web dimatikan saat read-only/headless.
+    let tools = [
+      ...fileTools,
+      ...buildSearchTools(),
+      ...(readOnly ? [] : buildExportTools()),
+      ...buildTodoTool(),
+      ...(readOnly || state.cfg.shell === 'deny' ? [] : buildShellTool()),
+      ...(state.headless || state.cfg.web === 'deny' ? [] : buildWebTool()),
+      ...(state.skill ? [] : buildSkillTools()),
+    ];
     let final = null;
     let retries = 0;
     let emptyRetries = 0;
@@ -1116,6 +1188,12 @@ async function chat(userText, attachment = null) {
       state.session.requests += 1;
       const roundTotal = usageTotal(result.usage);
       if (roundTotal != null) state.session.tokens += roundTotal;
+      const roundCost = costOf({
+        model: state.cfg.model,
+        prompt: result.usage?.prompt_tokens,
+        completion: result.usage?.completion_tokens,
+      });
+      if (roundCost != null) state.session.cost += roundCost;
 
       const calls = result.toolCalls.map((c, i) => ({
         id: c.id || `call_${step}_${i}`,
@@ -1134,11 +1212,12 @@ async function chat(userText, attachment = null) {
       });
       if (result.toolCalls.some((x) => x.function?.name === 'skill')) say(ledgerLine('memuat skill', c.dim('…')));
       const roundNotes = new Map();
+      const MUTATING_TOOLS = new Set(['write_file', 'edit_file', 'bash', ...EXPORT_NAMES]);
       for (let i = 0; i < calls.length; i++) {
         const call = calls[i];
         stopLoading();
         const tCall = Date.now();
-        const sig = `${call.function.name} ${call.function.arguments}`;
+        const sig = `${call.function.name}\0${call.function.arguments}`;
         let res;
         if (doneCalls.has(sig)) {
           dupCount += 1;
@@ -1152,6 +1231,10 @@ async function chat(userText, attachment = null) {
         } else {
           doneCalls.add(sig);
           res = await runTool(call, planning);
+          // Setelah tool yang mengubah state sukses, izinkan baca/uji ulang (mis. npm test setelah edit).
+          if (!res.error && !res.refused && MUTATING_TOOLS.has(call.function.name)) {
+            doneCalls.clear();
+          }
         }
         if (res.skill) usedSkills.push(res.skill);
         state.lastTools.push({ name: call.function.name, ok: !res.error && !res.refused });
@@ -1436,38 +1519,7 @@ async function main() {
     }
   }
 
-  const projectSkillDir = path.join(state.cwd, '.beot', 'skills');
-  const sameDir = (a, b) => (process.platform === 'win32'
-    ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
-    : path.resolve(a) === path.resolve(b));
-  // Saat cwd = folder home, folder skill "proyek" sama dengan folder skill user: jangan dihitung dua kali.
-  const projectSkills = sameDir(projectSkillDir, SKILLS_DIR) ? [] : loadSkillsFrom(projectSkillDir);
-  const hasProjectMemory = fs.existsSync(path.join(state.cwd, 'BEOT.md'));
-
-  // Konten dari repo (skill/BEOT.md) bisa membawa instruksi: minta izin sekali per folder.
-  state.projectTrusted = true;
-  if (projectSkills.length || hasProjectMemory) {
-    const saved = state.cfg.project_trust?.[state.cwd];
-    if (saved === 'yes') state.projectTrusted = true;
-    else if (saved === 'no') state.projectTrusted = false;
-    else if (state.headless) state.projectTrusted = false;
-    else {
-      const parts = [projectSkills.length ? `${projectSkills.length} skill` : null, hasProjectMemory ? 'BEOT.md' : null]
-        .filter(Boolean).join(' + ');
-      const ans = await ask('Muat memori proyek?', {
-        select: [
-          { label: 'Muat', desc: `${parts} dari folder ini`, value: 'yes' },
-          { label: 'Jangan', desc: 'abaikan sampai kamu ubah config', value: 'no' },
-        ],
-      });
-      state.projectTrusted = ans === 'yes';
-      state.cfg.project_trust = state.cfg.project_trust || {};
-      state.cfg.project_trust[state.cwd] = state.projectTrusted ? 'yes' : 'no';
-      saveConfig(state.cfg);
-      // Dialog tadi mematikan splash; belum ada pesan yang dikirim, jadi tampilkan lagi.
-      setSplash(true);
-    }
-  }
+  const { projectSkills, hasProjectMemory } = await syncProjectTrust({ restoreSplash: true });
 
   const notes = [];
   if (state.sessionFile) notes.push(`↺ lanjut sesi · ${state.history.length} pesan`);
@@ -1530,7 +1582,7 @@ async function main() {
         case '/skill': await handleSkill(arg); break;
         case '/files': await handleFiles(); break;
         case '/tugas': await handleTugas(arg); break;
-        case '/cd': handleCd(arg); break;
+        case '/cd': await handleCd(arg); break;
         case '/add-dir': handleAddDir(arg); break;
         case '/key': await handleKey(); break;
         case '/model': await handleModel(arg); break;
