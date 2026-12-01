@@ -9,7 +9,7 @@ import { HOME_DIR } from './config.js';
 import { VERSION } from './version.js';
 
 export const CACHE_PATH = path.join(HOME_DIR, 'update.json');
-const DEFAULT_URL = 'https://registry.npmjs.org/beot-cli/latest';
+const DEFAULT_URL = 'https://registry.npmjs.org/@beot%2Fcli/latest';
 const TTL_MS = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 3000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -123,7 +123,7 @@ export function isGitInstall(root = process.env.BEOT_INSTALL_ROOT || ROOT): bool
 export function runNpmUpdate({ timeoutMs = 180_000 } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const win = process.platform === 'win32';
-    const child = spawn(win ? 'npm.cmd' : 'npm', ['install', '-g', 'beot-cli@latest'], {
+    const child = spawn(win ? 'npm.cmd' : 'npm', ['install', '-g', '@beot/cli@latest'], {
       cwd: ROOT,
       shell: win,
       windowsHide: true,

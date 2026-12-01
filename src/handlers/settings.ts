@@ -444,7 +444,7 @@ export async function handleUpdate(): Promise<void> {
   } catch (err) {
     stopLoading();
     say(warn(`Gagal memasang: ${err instanceof Error ? err.message : String(err)}`));
-    say(c.dim('Coba manual: npm i -g beot-cli@latest'));
+    say(c.dim('Coba manual: npm i -g @beot/cli@latest'));
   }
 }
 

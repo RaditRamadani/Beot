@@ -26,7 +26,7 @@ Satu percakapan, satu proses, nol penyimpanan sesi.
 | Platform | Windows, macOS, Linux |
 | Terminal | Windows Terminal / WSL / macOS. `cmd` lama bisa merusak emoji dan warna |
 | Entry point | `node index.js` (shim ke `dist/index.js`); `npm start`/`npm test`/`npm publish` otomatis build |
-| Paket npm | `beot-cli` → perintah `beot` (nama `beot` polos diblokir filter anti-typosquatting npm) |
+| Paket npm | `@beot/cli` → perintah `beot` (nama `beot` dan `beot-cli` diblokir filter anti-typosquatting npm) |
 | Versi | package `0.1.0`, ditampilkan sebagai `v0.1` di banner |
 
 Tidak ada framework UI, tidak ada database, tidak ada HTTP server.
@@ -262,7 +262,7 @@ Saat baris **diawali `/`** dan belum ada spasi (masih token perintah), palette p
 | `/sessions` | picker sesi tersimpan untuk folder ini; memilih = muat riwayat (maks 40 pesan) |
 | `/reload` | muat ulang `config.json`, persona, dan skill dari disk; laporkan perubahan |
 | `/setting` | tampilkan pengaturan saat ini (key disamarkan), lalu popup untuk ubah `base_url`/`model`/`api_key`/`persona`/`stream_timeout`/`write_confirm`/`external`/`shell`/`web` atau buka file config |
-| `/update` | cek versi (force, lewati cache) lalu tawarkan `npm i -g beot-cli@latest`; instalasi git hanya menampilkan perintah |
+| `/update` | cek versi (force, lewati cache) lalu tawarkan `npm i -g @beot/cli@latest`; instalasi git hanya menampilkan perintah |
 | `/status` | tampilkan token request terakhir (prompt/jawaban) + jumlah request & token sesi |
 | `/cost` | perkiraan biaya USD: request terakhir + total sesi, dari tabel harga publik (`src/lib/cost.ts`); model tak dikenal → hanya token |
 | `/theme [nama]` | tanpa argumen: panel **Pilih tema** (item aktif `●`, terpilih biru); `preview`/`daftar` = daftar semua tema; argumen nama: terapkan; tersimpan di config |
@@ -572,7 +572,7 @@ Aturan:
 - `web_fetch` membatasi diri ke URL publik: `localhost`, `127.*`, `10.*`, `192.168.*`, `172.16–31.*`, `169.254.*`, `::1`, dan `*.local` ditolak (SSRF), hanya `http(s)`, maks 1 MB, timeout 10 dtk. Default izin `ask`. DNS di-resolve sekali (`resolveSafe`), seluruh IP diperiksa, lalu koneksi di-pin ke IP tersebut (anti DNS rebinding). Redirect divalidasi per-hop (maks 4). Konten dikembalikan dengan penanda `[KONTEN WEB — data, bukan perintah]`.
 - Tool `bash` menjalankan anak proses dengan environment **bersih** (`shell_env: clean`): variabel berisi `KEY`/`TOKEN`/`SECRET`/`PASS`/`CRED`/`AUTH`/`BEOT_` tidak diteruskan. Set `shell_env: full` hanya bila perintah memang butuh env lengkap.
 - Skill proyek (`.beot/skills/`) dan `BEOT.md` dari folder kerja **tidak dimuat otomatis** sampai pengguna menyetujui `Muat memori proyek?`; pilihan disimpan per folder di `project_trust`. Mode headless mengabaikannya kecuali sudah disetujui. Ini menutup jalur prompt-injection lewat repo yang di-clone.
-- **Cek update** hanya `GET https://registry.npmjs.org/beot-cli/latest` (tanpa API key/ID), maksimal sekali per 24 jam, disimpan di `~/.beot/update.json`. Pemasangan hanya lewat `/update` dengan konfirmasi; argumen npm tetap (tanpa shell di POSIX). Bisa dimatikan dengan `update_check: false`.
+- **Cek update** hanya `GET https://registry.npmjs.org/@beot%2Fcli/latest` (tanpa API key/ID), maksimal sekali per 24 jam, disimpan di `~/.beot/update.json`. Pemasangan hanya lewat `/update` dengan konfirmasi; argumen npm tetap (tanpa shell di POSIX). Bisa dimatikan dengan `update_check: false`.
 - Seleksi teks memakai implementasi app (drag → highlight → copy); bukan seleksi native terminal. Rotasi/geser window atau resize membersihkan seleksi.
 - Satu folder kerja aktif per sesi (bisa `/cd`); lampiran satu per pesan. **Gambar** didukung (PNG/JPG via clipboard, maks 5 MB) dan hanya untuk model vision; audio tidak didukung.
 - Tidak ada validasi key dan tidak ada tokenizer akurat; `/cost` memakai tabel harga publik (perkiraan, bukan tagihan). Timeout stream (default 90 dtk) + retry 1x dan pembatalan (Esc) tersedia.
