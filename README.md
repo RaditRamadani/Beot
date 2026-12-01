@@ -34,6 +34,15 @@ Ini intinya: ...
 ## Install
 
 ```sh
+npm i -g beot-cli
+beot
+```
+
+Atau jalankan tanpa install: `npx beot-cli`.
+
+Dari source (untuk development):
+
+```sh
 git clone https://github.com/RaditRamadani/Beot.git beot
 cd beot
 npm install
@@ -69,10 +78,10 @@ Beot mengecek versi baru **sekali sehari** di latar (satu `GET` ke npm registry,
 
 Pemasangan **tidak pernah otomatis**:
 
-- `/update` → konfirmasi, lalu menjalankan `npm i -g beot@latest`; setelah selesai, tutup dan jalankan ulang `beot`.
+- `/update` → konfirmasi, lalu menjalankan `npm i -g beot-cli@latest`; setelah selesai, tutup dan jalankan ulang `beot`.
 - Instalasi dari git (`git clone`): `/update` hanya menampilkan `git pull && npm install`.
 - Matikan cek: `/setting` → `cek update` → `Nonaktif` (atau `"update_check": false` di config).
-- Manual kapan saja: `npm i -g beot@latest`.
+- Manual kapan saja: `npm i -g beot-cli@latest`.
 
 ## Ambil API key gratis (2 menit)
 

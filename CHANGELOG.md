@@ -14,6 +14,7 @@ Rilis pertama.
 - Headless `-p` (teks/JSON), mode pipe bersih tanpa ANSI.
 - Keamanan: sandbox realpath, blokir kredensial, SSRF + DNS pinning, env shell bersih, izin memori repo.
 - Kode ditulis dalam **TypeScript** (`src/` → `dist/`, strict); dependensi runtime tetap satu (`pdf-parse`).
+- Nama paket npm **`beot-cli`** (perintah tetap `beot`); nama `beot` polos diblokir filter typosquatting npm.
 - Akselerator **ripgrep** untuk `grep_file`/`glob_file` bila `rg` terpasang, dengan fallback walker JS (hasil setara); matikan via `BEOT_NO_RG=1`.
 - Tool baca-only dijalankan **paralel** bila diminta sekaligus; tool tulis tetap berurutan.
 - 51 cek + 7 E2E, CI Windows/Linux (Node 20/24).

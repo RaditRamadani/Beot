@@ -1,5 +1,5 @@
 {
-  "name": "beot",
+  "name": "beot-cli",
   "version": "0.1.0",
   "description": "Chat AI di terminal — karakter bebas, baca file tugasmu, kunci sendiri, nol server.",
   "type": "module",
