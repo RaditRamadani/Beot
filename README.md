@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/RaditRamadani/Beot/actions/workflows/test.yml"><img src="https://github.com/RaditRamadani/Beot/actions/workflows/test.yml/badge.svg" alt="test"></a>
+  <a href="https://www.npmjs.com/package/@beot/cli"><img src="https://img.shields.io/npm/v/@beot/cli" alt="npm version"></a>
 </p>
 
 <p align="center">
