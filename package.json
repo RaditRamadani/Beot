@@ -4,7 +4,7 @@
   "description": "Chat AI di terminal — karakter bebas, baca file tugasmu, kunci sendiri, nol server.",
   "type": "module",
   "bin": {
-    "beot": "./index.js"
+    "beot": "index.js"
   },
   "scripts": {
     "build": "tsc",

@@ -37,12 +37,15 @@ Ini intinya: ...
 git clone https://github.com/RaditRamadani/Beot.git beot
 cd beot
 npm install
-npm test     # opsional: 48 cek logika + 7 E2E dengan provider palsu
-npm link     # opsional: bikin perintah `beot` bisa dipanggil dari folder mana saja
+npm run build   # kompilasi TypeScript -> dist/ (wajib sekali setelah clone)
+npm test        # opsional: 51 cek logika + 7 E2E dengan provider palsu
+npm link        # opsional: bikin perintah `beot` bisa dipanggil dari folder mana saja
 npm start
 ```
 
 Butuh **Node.js 20+**.
+
+Kode Beot ditulis dalam **TypeScript** dan dikompilasi ke `dist/` dengan `tsc` (TypeScript 7). `npm start`, `npm test`, dan `npm publish` otomatis menjalankan build, jadi `npm run build` di atas hanya perlu kalau kamu mau menjalankan `node index.js` langsung. **Dependensi runtime tetap satu** (`pdf-parse`); TypeScript hanya untuk development.
 
 ## Mode headless (script/CI)
 
@@ -116,6 +119,8 @@ Tanpa kartu kredit. Kuota gratis ada batasnya per hari — cukup untuk pemakaian
 **Tool & berkas**
 
 - Tool: `list_dir`, `read_file` (`offset`/`limit`), `grep_file`, `glob_file`, `write_file`, `edit_file`, `bash`, `web_fetch`, `todo_write`, `export_*`, `skill`.
+- `grep_file`/`glob_file` memakai **ripgrep** (`rg`) kalau terpasang di sistem — jauh lebih cepat di repo besar; kalau `rg` tidak ada, Beot pakai walker JS sendiri (hasil setara). Matikan akselerator dengan `BEOT_NO_RG=1`.
+- Tool **baca saja** (`list_dir`, `read_file`, `grep_file`, `glob_file`, `skill`) dijalankan **paralel** bila model memintanya sekaligus; tool yang menulis/menjalankan perintah tetap berurutan, dan urutan hasil tetap sesuai urutan permintaan.
 - Menulis file dan menjalankan perintah default **tanya dulu**; bisa dilonggarkan di `/setting`. Semua dibatasi folder kerja + folder izin.
 - `beot <folder>` atau `/cd <folder>` pindah folder; `/add-dir <folder>` menambah folder luar (modal **Izinkan akses?**).
 - Gambar: copy lalu `Ctrl+V` → chip `📎 nama`, maks 5 MB, butuh model vision. Dokumen `.txt .md .csv .pdf` ditempel sebagai `[DOKUMEN: nama]` (maks ±50 kB; `.docx` dan PDF scan belum didukung).
@@ -302,7 +307,7 @@ Cara menghemat: matikan tool yang tidak dipakai (`/setting` → izin shell/web �
 - Tool loop dibatasi **16 langkah** per pesan; jika habis, muncul peringatan dan konteks tetap disimpan — ketik "lanjutkan".
 - Tool `bash` menjalankan perintah di folder kerja, **selalu lewat izin** (default `ask`), dengan daftar tolak-keras (`rm -rf /`, `format`, `shutdown`, `curl|sh`, dll). Bisa dimatikan lewat `/setting` → `izin shell` → `Matikan`.
 - Agent: `list_dir`/`read_file`/`write_file`/`edit_file` + `grep_file`/`glob_file` + `bash` (izin `y/n`, daftar tolak-keras) + `web_fetch` (URL publik saja) + `todo_write` + `export_pdf`/`export_xlsx`/`export_docx`/`export_rtf` (tulis dengan konfirmasi, hanya di folder kerja/folder izin) + `skill`; belum ada MCP.
-- Tes ada di repo: `npm test` = `selfcheck.js` (48 cek) + 7 E2E: chat+tools, konfirmasi tulis, headless `-p`, dan **semua perintah/popup menu**. Tidak butuh API key. CI menjalankan tes di Windows & Linux (Node 20/24).
+- Tes ada di repo: `npm test` = `selfcheck.js` (51 cek) + 7 E2E: chat+tools, konfirmasi tulis, headless `-p`, dan **semua perintah/popup menu**. Tidak butuh API key. CI menjalankan tes di Windows & Linux (Node 20/24).
 - Error `524`/`502`/`503` berasal dari gateway/provider, bukan dari Beot; app hanya menampilkan status + pesan ramah, bukan halaman HTML mentah. Error yang dikirim **di dalam stream** juga ditampilkan, tidak ditelan.
 - Kalau provider mengembalikan **jawaban kosong** (tanpa teks, thought, atau tool), Beot mengulang sekali lalu menampilkan `⚠ Provider tidak mengirim jawaban (kosong). Coba lagi.`
 - Picker provider hanya untuk endpoint OpenAI-compatible; layanan yang butuh OAuth atau API non-OpenAI (mis. Copilot, Anthropic native) belum didukung — pakai opsi custom kalau endpoint-nya kompatibel.

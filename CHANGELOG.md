@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/id/1.1.0/), versi [SemVer](https://semver.org/lang/id/).
 
-## [0.1.0] - 2026-11-22
+## [0.1.0] - 2026-12-01
 
 Rilis pertama.
 
@@ -13,7 +13,10 @@ Rilis pertama.
 - UI splash + panel popup, tabel rapi, tema bawaan + kustom, `/status`, `/cost`.
 - Headless `-p` (teks/JSON), mode pipe bersih tanpa ANSI.
 - Keamanan: sandbox realpath, blokir kredensial, SSRF + DNS pinning, env shell bersih, izin memori repo.
-- 48 cek + 7 E2E, CI Windows/Linux (Node 20/24).
+- Kode ditulis dalam **TypeScript** (`src/` → `dist/`, strict); dependensi runtime tetap satu (`pdf-parse`).
+- Akselerator **ripgrep** untuk `grep_file`/`glob_file` bila `rg` terpasang, dengan fallback walker JS (hasil setara); matikan via `BEOT_NO_RG=1`.
+- Tool baca-only dijalankan **paralel** bila diminta sekaligus; tool tulis tetap berurutan.
+- 51 cek + 7 E2E, CI Windows/Linux (Node 20/24).
 
 ### Belum ada
 - MCP, plugin, hooks, subagent, auto-update.

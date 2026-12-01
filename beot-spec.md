@@ -20,10 +20,12 @@ Satu percakapan, satu proses, nol penyimpanan sesi.
 |---|---|
 | Runtime | Node.js >= 20 (memakai `fetch` bawaan dan ESM) |
 | Modul | `"type": "module"` |
+| Bahasa sumber | TypeScript (strict) di `src/`, dikompilasi dengan `tsc` (TypeScript 7) ke `dist/` |
 | Dependency runtime | `pdf-parse` (hanya untuk PDF) |
+| Dev dependency | `typescript`, `@types/node` (tidak ikut ke paket npm) |
 | Platform | Windows, macOS, Linux |
 | Terminal | Windows Terminal / WSL / macOS. `cmd` lama bisa merusak emoji dan warna |
-| Entry point | `node index.js` (`npm start`); setelah `npm link`, perintah `Beot` dari folder mana pun |
+| Entry point | `node index.js` (shim ke `dist/index.js`); `npm start`/`npm test`/`npm publish` otomatis build |
 | Versi | package `0.1.0`, ditampilkan sebagai `v0.1` di banner |
 
 Tidak ada framework UI, tidak ada database, tidak ada HTTP server.
@@ -31,8 +33,14 @@ Tidak ada framework UI, tidak ada database, tidak ada HTTP server.
 ## 3. Struktur berkas
 
 ```
-index.js              REPL, perintah, alur chat
-selfcheck.js          48 cek logika tanpa API key (npm run selftest)
+index.js              shim tipis: import ./dist/index.js (entry point CLI)
+tsconfig.json         konfigurasi tsc (strict, target ES2022, outDir dist/)
+src/index.ts          REPL, perintah, alur chat
+src/agent.ts          loop tool: eksekusi tool_call, batch read-only paralel
+src/state.ts          state sesi (config, riwayat, izin, tool tracking)
+src/types.ts          tipe bersama
+src/handlers/*.ts     potongan UI: navigation, provider, settings
+selfcheck.js          51 cek logika tanpa API key (npm run selftest)
 tests/chat-e2e.mjs    E2E chat + tool + sesi + TUI lewat provider palsu (npm test)
 tests/confirm-e2e.mjs E2E default "tanya dulu": setuju & tolak
 tests/headless-e2e.mjs E2E `-p` (teks & JSON), tanpa TUI
@@ -40,29 +48,39 @@ tests/menu-e2e.mjs    E2E semua perintah + popup (menu lengkap)
 tests/trust-e2e.mjs   E2E skill/BEOT.md repo butuh izin (default tanya)
 tests/cli-e2e.mjs     E2E semua flag CLI, tool baca di -p, mode pipe, & jalur error perintah
 tests/update-e2e.mjs  E2E notifikasi update + /update + update_check:false
-lib/shell.js          tool bash: izin, tolak-keras, timeout
-lib/web.js            web_fetch: HTTP publik, HTML→teks, blokir host privat
-lib/cost.js           perkiraan harga token per model
-lib/version.js        sumber tunggal versi aplikasi
-lib/update.js         cek versi npm + pasang lewat npm (dipanggil /update)
-lib/todo.js           daftar tugas untuk pekerjaan multi-langkah
-lib/session.js        simpan/baca sesi JSONL di ~/.beot/sessions
-lib/compact.js        ringkas riwayat jadi satu pesan
-lib/config.js         path, default, baca/tulis config, deteksi lokal
-lib/llm.js            HTTP ke provider + parser SSE
-lib/attach.js         bentuk content multimodal + estimasi token
-lib/clipboard.js      baca gambar/teks/file dari clipboard OS
-lib/filetools.js      list/read/write/edit + grep_file/glob_file (sandbox cwd, deny .env/config)
-lib/diff.js           diff baris untuk pratinjau write_file
-lib/exporttool.js     generator PDF/XLSX/DOCX/RTF + tool export_* (sandbox + konfirmasi)
-lib/persona.js        baca personas/*.json
-lib/skills.js         parse frontmatter, salin skill bawaan, scan skill
-lib/readfile.js       baca txt/md/csv/pdf, batas ukuran
-lib/commands.js       daftar perintah + filter menu
-lib/providers.js      katalog provider + daftar model live/static
-lib/tui.js            TUI satu-frame: log, composer, popup, input pipe
-ui/theme.js           palet + warna + banner
-ui/logo.js            logo blok 3 baris (B E O T)
+src/lib/shell.ts      tool bash: izin, tolak-keras, timeout
+src/lib/web.ts        web_fetch: HTTP publik, HTML→teks, blokir host privat, DNS dipin
+src/lib/cost.ts       perkiraan harga token per model
+src/lib/version.ts    sumber tunggal versi aplikasi
+src/lib/update.ts     cek versi npm + pasang lewat npm (dipanggil /update)
+src/lib/todo.ts       daftar tugas untuk pekerjaan multi-langkah
+src/lib/session.ts    simpan/baca sesi JSONL di ~/.beot/sessions
+src/lib/compact.ts    ringkas riwayat jadi satu pesan
+src/lib/config.ts     path, default, baca/tulis config, deteksi lokal
+src/lib/llm.ts        HTTP ke provider + parser SSE
+src/lib/attach.ts     bentuk content multimodal + estimasi token
+src/lib/clipboard.ts  baca gambar/teks/file dari clipboard OS
+src/lib/filetools.ts  list/read/write/edit + grep_file/glob_file (sandbox cwd, deny .env/config)
+src/lib/rg.ts         akselerator ripgrep untuk grep/glob + fallback JS walker
+src/lib/diff.ts       diff baris untuk pratinjau write_file
+src/lib/exporttool.ts generator PDF/XLSX/DOCX/RTF + tool export_* (sandbox + konfirmasi)
+src/lib/persona.ts    baca personas/*.json
+src/lib/skills.ts     parse frontmatter, salin skill bawaan, scan skill
+src/lib/skilltool.ts  tool skill (katalog + muat isi)
+src/lib/readfile.ts   baca txt/md/csv/pdf, batas ukuran
+src/lib/commands.ts   daftar perintah + filter menu
+src/lib/providers.ts  katalog provider + daftar model live/static
+src/lib/highlight.ts  syntax highlight ringan
+src/lib/memory.ts     BEOT.md global/proyek + /init
+src/tui/index.ts      TUI satu-frame: log, composer, popup, input pipe
+src/tui/render.ts     render frame & komponen (blok pesan, tabel, diff)
+src/tui/ansi.ts       escape/strip ANSI + hitung lebar visual
+src/tui/markdown.ts   parser markdown (tabel, kode, bold)
+src/tui/selection.ts  seleksi & salin via mouse
+src/tui/state.ts      state TUI (scroll, popup, composer)
+src/ui/theme.ts       palet + warna + banner
+src/ui/logo.ts        logo blok 3 baris (B E O T)
+dist/                 hasil build tsc (diabaikan git, ikut paket npm)
 assets/               logo.svg + beot-preview.png (README)
 personas/*.json       2 persona bawaan
 skills-bawaan/*.md    11 skill bawaan
@@ -126,7 +144,7 @@ Contoh yang didukung: Gemini OpenAI-compat (default, gratis), Groq, OpenRouter, 
 
 ### 4.3 Provider & model (picker)
 
-`/key` memakai katalog di `lib/providers.js`:
+`/key` memakai katalog di `src/lib/providers.ts`:
 
 | id | Provider | base_url | Key | Saran model |
 |---|---|---|---|---|
@@ -142,7 +160,7 @@ Aturan:
 - Hanya endpoint OpenAI-compatible. Layanan yang butuh OAuth/API non-OpenAI (mis. GitHub Copilot, Anthropic native) tidak termasuk; pakai `custom`.
 - Alur: pilih provider → (base_url untuk custom) → key (kecuali Ollama; custom boleh kosong) → pilih model dari saran atau `Ketik model sendiri…`.
 - Nama provider diturunkan dari `base_url` saat ini (perbandingan tanpa slash akhir, case-insensitive).
-- **Daftar model live dari provider**: `GET {base_url}/models` (`fetchModels` di `lib/providers.js`, timeout 5 dtk) → nama `data[].id` difilter dari model non-chat (embedding/audio/gambar dsb). Ditake di memori per `base_url` (60 dtk), refetched saat startup (latar), setelah `/key` (force), dan saat `/model` dibuka setelahnya. Gagal (401/timeout/tidak ada endpoint) → jatuh ke daftar statis katalog; kalau kedua-duanya kosong → langsung input `Nama model`. Judul popup menyebut sumber: `Pilih model X (N dari provider)`.
+- **Daftar model live dari provider**: `GET {base_url}/models` (`fetchModels` di `src/lib/providers.ts`, timeout 5 dtk) → nama `data[].id` difilter dari model non-chat (embedding/audio/gambar dsb). Ditake di memori per `base_url` (60 dtk), refetched saat startup (latar), setelah `/key` (force), dan saat `/model` dibuka setelahnya. Gagal (401/timeout/tidak ada endpoint) → jatuh ke daftar statis katalog; kalau kedua-duanya kosong → langsung input `Nama model`. Judul popup menyebut sumber: `Pilih model X (N dari provider)`.
 - Batal (Esc atau input kosong yang wajib) di langkah mana pun = config tidak berubah.
 - Config (`base_url`, `api_key`, `model`) ditulis sekali setelah model dipilih.
 - Ollama mengosongkan `api_key`.
@@ -245,7 +263,7 @@ Saat baris **diawali `/`** dan belum ada spasi (masih token perintah), palette p
 | `/setting` | tampilkan pengaturan saat ini (key disamarkan), lalu popup untuk ubah `base_url`/`model`/`api_key`/`persona`/`stream_timeout`/`write_confirm`/`external`/`shell`/`web` atau buka file config |
 | `/update` | cek versi (force, lewati cache) lalu tawarkan `npm i -g beot@latest`; instalasi git hanya menampilkan perintah |
 | `/status` | tampilkan token request terakhir (prompt/jawaban) + jumlah request & token sesi |
-| `/cost` | perkiraan biaya USD: request terakhir + total sesi, dari tabel harga publik (`lib/cost.js`); model tak dikenal → hanya token |
+| `/cost` | perkiraan biaya USD: request terakhir + total sesi, dari tabel harga publik (`src/lib/cost.ts`); model tak dikenal → hanya token |
 | `/theme [nama]` | tanpa argumen: panel **Pilih tema** (item aktif `●`, terpilih biru); `preview`/`daftar` = daftar semua tema; argumen nama: terapkan; tersimpan di config |
 | `/thinking` | tampilkan/sembunyikan blok `✻ berpikir · <detik>` (toggle, tersimpan di config `thinking`) |
 | `/bantu` | daftar perintah |
@@ -363,6 +381,7 @@ Angka diambil dari `usage` provider tiap request (`prompt_tokens`, `completion_t
 - Tool yang selalu dikirim: `list_dir`, `read_file`, `write_file`, `edit_file`, `grep_file`, `glob_file`, `bash`, `web_fetch`, `todo_write`, `export_pdf`, `export_xlsx`, `export_docx`, `export_rtf`; plus `skill(name)` bila mode skill otomatis.
 - `grep_file`: cari regex di isi file (folder kerja/izin), hasil `path:baris: teks` (default 50 hasil, maks 200), skip biner/.git/node_modules/folder berawalan titik + file sensitif (`.env*`, kredensial, `~/.beot/`). Pola maks 300 karakter; kuantifier bersarang ditolak dan baris >4.000 karakter dilewati (cegah hang).
 - `glob_file`: cari file berdasarkan pola (`**/*.py`, `src/**/*.ts`, `*.md`), hasil path relatif (default 100).
+- **Akselerator ripgrep**: `grep_file`/`glob_file` memakai `rg` bila terpasang di sistem (`rg --json` / `rg --files`), dibatasi `--max-filesize 1M`, `--max-columns 4000`, maks 250 hasil, timeout 8 dtk, dan tidak mengikuti symlink. Setiap hasil tetap diverifikasi `realpath` + `sensitiveReason`, jadi blokir file sensitif berlaku sama. `rg` tidak ada/gagal/timeout → fallback ke walker JS (hasil setara). Nonaktifkan akselerator dengan `BEOT_NO_RG=1`.
 - `list_dir`: daftar folder kerja (relatif) atau folder izin, folder dulu, maks 200 entri; `.git`/`node_modules` disembunyikan.
 - `read_file`: baca txt/md/csv/pdf lewat `readDoc` (batas yang sama), dari folder kerja/folder izin; dukung `offset`/`limit` (baris) untuk file besar. File sensitif (`.env*`, kredensial, `.git/`, `~/.beot/`) ditolak.
 - `write_file`: untuk mengubah/membuat file teks **WAJIB lewat tool ini** (jangan hanya menampilkan kode). Hanya path relatif **di dalam folder kerja atau folder izin**; `..` keluar, `.git`, dan `node_modules` ditolak. Transkrip menampilkan blok `▐ <path>  ubah/baru  +X −Y` bernomor baris asli (`+` hijau, `-` merah, konteks), lalu baris buku besar `tulis <path> ····· ✓ <durasi>`. Default `write_confirm: true` = **tanya dulu** (`? Simpan <nama>? · enter=ya · esc=batal`); bisa dimatikan lewat `/setting` → `konfirmasi tulis` = `Langsung simpan`. Batal mengembalikan `DIBATALKAN`. Folder induk dibuat otomatis, isi maks 200.000 karakter. Ekstensi biner `.pdf`/`.xlsx`/`.docx` ditolak dan diarahkan ke tool export yang tepat.
@@ -376,6 +395,7 @@ Angka diambil dari `usage` provider tiap request (`prompt_tokens`, `completion_t
 - `export_docx`: Word sederhana (`title`, `text`); baris `- ` jadi bullet. `export_rtf`: fallback Word berbasis teks murni.
 - Semua export memakai sandbox yang sama, mengikuti `write_confirm` (default **tanya dulu**), dan ekstensi path harus cocok (otomatis ditambah bila kosong). Tool loop maks 16 langkah; jika habis, chat berhenti dengan peringatan (konteks tetap) dan user bisa mengetik "lanjutkan". Tiap tool selesai menampilkan baris buku besar (`baca  file ····· 1.2 kB  ✓ 0.1 s`) dengan durasi. Tool yang gagal menampilkan `✗ <tool> · <pesan>` (error tetap dikirim ke model).
 - Di persona `plan`, `write_file` dan semua `export_*` tidak dikirim dan runtime menolak penulisan.
+- Tool **baca saja** (`list_dir`, `read_file`, `grep_file`, `glob_file`, `skill`) yang diminta berurutan dalam satu batch dieksekusi **paralel** (`Promise.all`); tool yang menulis/menjalankan perintah tetap serial. Urutan hasil tetap persis sesuai urutan permintaan model, dan panggilan duplikat tetap di-deteksi sebelum eksekusi.
 - Jika provider menolak `tools` (400/404/422), chat diulang tanpa tool.
 
 ## 9. Kontrak LLM
@@ -569,7 +589,7 @@ Aturan:
 
 ## 16. Self-test
 
-`npm run selftest` menjalankan `selfcheck.js` tanpa API key dan tanpa jaringan. `npm test` menjalankan selfcheck **plus** `tests/chat-e2e.mjs`, `tests/confirm-e2e.mjs`, `tests/headless-e2e.mjs`, `tests/menu-e2e.mjs`, `tests/trust-e2e.mjs`, dan `tests/cli-e2e.mjs` (provider palsu + TUI disimulasikan lewat `tests/tui-run.cjs`). Exit code `1` bila ada yang gagal. CI (`.github/workflows/test.yml`) menjalankan `npm ci && npm test` di Ubuntu & Windows, Node 20 & 24.
+`npm run selftest` menjalankan build (`tsc`) lalu `selfcheck.js` tanpa API key dan tanpa jaringan. `npm test` menjalankan build + selfcheck **plus** `tests/chat-e2e.mjs`, `tests/confirm-e2e.mjs`, `tests/headless-e2e.mjs`, `tests/menu-e2e.mjs`, `tests/trust-e2e.mjs`, `tests/cli-e2e.mjs`, dan `tests/update-e2e.mjs` (provider palsu + TUI disimulasikan lewat `tests/tui-run.cjs`). Exit code `1` bila ada yang gagal. CI (`.github/workflows/test.yml`) menjalankan `npm ci && npm test` di Ubuntu & Windows, Node 20 & 24.
 
 Cek yang wajib lolos:
 
@@ -627,7 +647,7 @@ Cek yang wajib lolos:
 
 ## 17. Kriteria penerimaan v0.1
 
-1. `npm test` → 48 cek `ok` + 7 E2E hijau, exit code 0.
+1. `npm test` → 51 cek `ok` + 7 E2E hijau, exit code 0.
 2. Di mesin tanpa `~/.beot/config.json`, `node index.js` menampilkan splash (logo + tagline + input) di terminal lebar, atau banner satu baris di terminal sempit/folder non-TTY, tanpa meminta API key. Mengetik pesan chat hanya memberi peringatan; `/key` membuka picker provider.
 3. `/bantu` menampilkan seluruh perintah.
 4. Mengetik `/` mengganti composer dengan palette selebar layar (baris terpilih biru penuh); `↑`/`↓` memindahkan pilihan, `Tab` mengisi perintah + spasi, `Enter` menjalankan perintah terpilih. Setelah palette tertutup, composer kembali sebagai blok gelap dengan prompt biru dan status satu baris (`persona  folder  model` kiri, `ctx …` kanan).
